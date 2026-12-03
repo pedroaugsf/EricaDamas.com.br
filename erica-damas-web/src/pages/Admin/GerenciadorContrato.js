@@ -7,6 +7,16 @@ import { api } from "../../services/AuthService";
 // contrato seja perdido se a sessão cair, a aba fechar ou a API falhar.
 const RASCUNHO_KEY = "contrato_rascunho";
 
+const normalizarTextoPesquisa = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+
+const somenteDigitos = (valor) => String(valor ?? "").replace(/\D/g, "");
+
 // Fábricas, não constantes: o formulário edita itens no lugar
 // (novosItens[i].campo = valor), então um objeto compartilhado seria
 // contaminado entre contratos.
@@ -83,8 +93,10 @@ const GerenciadorContratos = () => {
   // Estados para paginação e filtros
   const [paginaAtual, setPaginaAtual] = useState(1);
   const [itensPorPagina, setItensPorPagina] = useState(10);
-  const [filtroData, setFiltroData] = useState("semana");
+  const [periodoSelecionado, setPeriodoSelecionado] = useState(null);
   const [pesquisa, setPesquisa] = useState("");
+  const termoPesquisa = normalizarTextoPesquisa(pesquisa);
+  const filtroData = periodoSelecionado ?? (termoPesquisa ? "todos" : "semana");
   const [mostrarContratos, setMostrarContratos] = useState(false);
   // Fechado por padrao: as clausulas raramente sao editadas e o bloco e longo
   const [mostrarClausulasEditaveis, setMostrarClausulasEditaveis] =
@@ -717,18 +729,18 @@ const GerenciadorContratos = () => {
 
   // Filtrar contratos por pesquisa
   const filtrarContratosPorPesquisa = (contratosFiltrados) => {
-    if (!pesquisa) return contratosFiltrados;
+    if (!termoPesquisa) return contratosFiltrados;
 
-    const termoPesquisa = pesquisa.toLowerCase();
+    const termoCpf = /^[\d.\s-]+$/.test(pesquisa.trim())
+      ? somenteDigitos(pesquisa)
+      : "";
 
     return contratosFiltrados.filter(
       (contrato) =>
-        (contrato.cliente?.nome || "")
-          .toLowerCase()
-          .includes(termoPesquisa) ||
-        (contrato.cliente?.cpf || "").includes(termoPesquisa) ||
+        normalizarTextoPesquisa(contrato.cliente?.nome).includes(termoPesquisa) ||
+        (termoCpf !== "" && somenteDigitos(contrato.cliente?.cpf).includes(termoCpf)) ||
         (contrato.contrato?.itens || []).some((item) =>
-          (item.especificacao || "").toLowerCase().includes(termoPesquisa)
+          normalizarTextoPesquisa(item?.especificacao).includes(termoPesquisa)
         )
     );
   };
@@ -2237,7 +2249,10 @@ const GerenciadorContratos = () => {
               <label>Período:</label>
               <select
                 value={filtroData}
-                onChange={(e) => setFiltroData(e.target.value)}
+                onChange={(e) => {
+                  setPeriodoSelecionado(e.target.value);
+                  setPaginaAtual(1);
+                }}
                 style={styles.filtroSelect}
               >
                 <option value="semana">Esta semana</option>
@@ -2250,7 +2265,10 @@ const GerenciadorContratos = () => {
               <label>Itens por página:</label>
               <select
                 value={itensPorPagina}
-                onChange={(e) => setItensPorPagina(Number(e.target.value))}
+                onChange={(e) => {
+                  setItensPorPagina(Number(e.target.value));
+                  setPaginaAtual(1);
+                }}
                 style={styles.filtroSelect}
               >
                 <option value="10">10</option>
@@ -2264,7 +2282,10 @@ const GerenciadorContratos = () => {
                 type="text"
                 placeholder="Pesquisar por nome, CPF ou item..."
                 value={pesquisa}
-                onChange={(e) => setPesquisa(e.target.value)}
+                onChange={(e) => {
+                  setPesquisa(e.target.value);
+                  setPaginaAtual(1);
+                }}
                 style={styles.pesquisaInput}
               />
             </div>
