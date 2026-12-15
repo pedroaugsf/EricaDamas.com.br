@@ -6,6 +6,7 @@ const dotenv = require("dotenv");
 const multer = require("multer");
 const mongoose = require("mongoose");
 const { v4: uuidv4 } = require("uuid");
+const { criarContrato, atualizarContrato, contratoPublico } = require("./contratosNumeracao");
 // sharp carregado lazily no primeiro upload — não bloqueia o boot
 
 dotenv.config();
@@ -24,9 +25,13 @@ app.use(compression({ level: 6 }));
 
 // ============ CONFIGURAÇÕES GLOBAIS ============
 
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@ericadamas.com";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Eri@D4m4s!2024#Adm";
-const JWT_SECRET = process.env.JWT_SECRET || "chave_secreta_padrao";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !JWT_SECRET) {
+  throw new Error("Configure ADMIN_EMAIL, ADMIN_PASSWORD e JWT_SECRET no ambiente");
+}
 
 // ============ CORS OTIMIZADO ============
 
@@ -89,6 +94,7 @@ const CACHE_DURATION = 10 * 60 * 1000; // 10 minutos
 app.get("/health", (req, res) => {
   res.status(200).json({
     status: "OK",
+    numeracaoContratos: "servidor",
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     initialized: {
@@ -154,6 +160,9 @@ const initializeDependencies = async () => {
           Produto = require("./models/Produto");
 
           const contratoSchema = new mongoose.Schema({
+            numeroReservado: { type: Number, select: false },
+            chaveCriacao: { type: String, select: false },
+            hashCriacao: { type: String, select: false },
             cliente: {
               nome: String,
               rg: String,
@@ -1042,17 +1051,19 @@ app.post("/api/contratos", verificarToken, async (req, res) => {
       });
     }
 
-    const novoContrato = new Contrato(req.body);
-    await novoContrato.save();
+    const { contrato, reutilizado } = await criarContrato(Contrato, req.body);
 
-    console.log(`✅ Contrato criado: ${novoContrato._id}`);
+    console.log(`✅ Contrato salvo: ${contrato._id}`);
 
-    res.status(201).json({
+    res.status(reutilizado ? 200 : 201).json({
       success: true,
-      contrato: novoContrato,
+      contrato: contratoPublico(contrato),
       message: "Contrato criado com sucesso",
     });
   } catch (error) {
+    if (error.statusContrato) {
+      return res.status(error.statusContrato).json({ success: false, message: error.message });
+    }
     console.error("❌ Erro ao criar contrato:", error);
     res.status(500).json({
       success: false,
@@ -1075,10 +1086,7 @@ app.put("/api/contratos/:id", verificarToken, async (req, res) => {
 
     const { id } = req.params;
 
-    const contrato = await Contrato.findByIdAndUpdate(id, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    const contrato = await atualizarContrato(Contrato, id, req.body);
 
     if (!contrato) {
       return res.status(404).json({
@@ -1091,10 +1099,13 @@ app.put("/api/contratos/:id", verificarToken, async (req, res) => {
 
     res.json({
       success: true,
-      contrato,
+      contrato: contratoPublico(contrato),
       message: "Contrato atualizado com sucesso",
     });
   } catch (error) {
+    if (error.statusContrato) {
+      return res.status(error.statusContrato).json({ success: false, message: error.message });
+    }
     console.error("❌ Erro ao atualizar contrato:", error);
     res.status(500).json({
       success: false,
