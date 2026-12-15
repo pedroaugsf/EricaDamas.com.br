@@ -182,8 +182,9 @@ test("preenche só o cabeçalho e salva um novo contrato com o número da API", 
   await abrirLista([registro]);
 
   pesquisar("Eduardo");
-  fireEvent.click(screen.getByRole("button", { name: "Novo para este cliente" }));
+  fireEvent.click(screen.getByRole("button", { name: "Criar novo contrato com os dados deste cliente" }));
   expect(screen.getByRole("heading", { name: "Novo Contrato" })).toBeVisible();
+  expect(screen.getByText("Dados do cliente preenchidos. Complete o novo contrato e salve.")).toBeVisible();
   expect(screen.getByPlaceholderText("Nome completo")).toHaveValue("EDUARDO TESTE");
   expect(screen.getByPlaceholderText("CPF")).toHaveValue("001.234.567-89");
   expect(screen.getByPlaceholderText("Endereço")).toHaveValue("Rua do Teste");

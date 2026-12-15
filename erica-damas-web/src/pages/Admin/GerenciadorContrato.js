@@ -647,7 +647,7 @@ const GerenciadorContratos = () => {
     setClausulas(criarClausulasPadrao());
     chaveCriacao.current = undefined;
     setEditandoId(null);
-    setAviso("");
+    setAviso(cliente ? "Dados do cliente preenchidos. Complete o novo contrato e salve." : "");
     setErro("");
     setMostrarFormulario(true);
     window.scrollTo(0, 0);
@@ -2323,7 +2323,7 @@ const GerenciadorContratos = () => {
                           style={styles.reutilizarClienteButton}
                           disabled={salvando || !contrato.cliente?.nome}
                         >
-                          Novo para este cliente
+                          Criar novo contrato com os dados deste cliente
                         </button>
                       </div>
 
