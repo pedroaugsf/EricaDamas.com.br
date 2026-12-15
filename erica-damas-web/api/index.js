@@ -88,9 +88,13 @@ const connectDB = async () => {
 };
 
 // Credenciais
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@ericadamas.com";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Eri@D4m4s!2024#Adm";
-const JWT_SECRET = process.env.JWT_SECRET || "chave_secreta_padrao";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !JWT_SECRET) {
+  throw new Error("Configure as credenciais da API no ambiente");
+}
 
 // Validade do token e janela de tolerância para renovação (ver server.js)
 const TOKEN_EXPIRACAO = "7d";
