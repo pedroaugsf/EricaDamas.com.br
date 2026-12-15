@@ -146,3 +146,20 @@ test("retorna à primeira página ao buscar a partir da segunda", async () => {
   pesquisar("mariana");
   esperarSomente(nomeRecente);
 });
+
+test("encontra EDUARDO com qualquer caixa e CPF numérico legado com zeros iniciais", async () => {
+  await abrirLista([{
+    _id: "eduardo",
+    cliente: { nome: "EDUARDO TESTE", cpf: 123456788 },
+    numeroContrato: "904",
+    itens: [],
+    dataCriacao: "2020-01-04T12:00:00Z",
+    total: 100,
+  }]);
+
+  for (const termo of ["EDUARDO", "Eduardo", "eduardo", "00123456788", "001.234.567-88"]) {
+    pesquisar(termo);
+    esperarSomente("EDUARDO TESTE");
+    expect(screen.getByText("904")).toBeVisible();
+  }
+});

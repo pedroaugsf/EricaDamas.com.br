@@ -17,6 +17,12 @@ const normalizarTextoPesquisa = (texto) =>
 
 const somenteDigitos = (valor) => String(valor ?? "").replace(/\D/g, "");
 
+const normalizarCpfArmazenado = (cpf) => {
+  const digitos = somenteDigitos(cpf);
+  // Cadastros antigos gravados como número perdiam os zeros à esquerda.
+  return typeof cpf === "number" && digitos ? digitos.padStart(11, "0") : digitos;
+};
+
 // Fábricas, não constantes: o formulário edita itens no lugar
 // (novosItens[i].campo = valor), então um objeto compartilhado seria
 // contaminado entre contratos.
@@ -663,7 +669,10 @@ const GerenciadorContratos = () => {
   // Função para formatar CPF
   const formatarCPF = (cpf) => {
     if (!cpf) return "";
-    return cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+    const digitos = normalizarCpfArmazenado(cpf);
+    return digitos.length === 11
+      ? digitos.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4")
+      : String(cpf);
   };
 
   // Função para formatar RG
@@ -711,6 +720,7 @@ const GerenciadorContratos = () => {
     const hoje = new Date();
     const inicioSemana = new Date(hoje);
     inicioSemana.setDate(hoje.getDate() - hoje.getDay());
+    inicioSemana.setHours(0, 0, 0, 0);
 
     const inicioMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
 
@@ -738,8 +748,8 @@ const GerenciadorContratos = () => {
     return contratosFiltrados.filter(
       (contrato) =>
         normalizarTextoPesquisa(contrato.cliente?.nome).includes(termoPesquisa) ||
-        (termoCpf !== "" && somenteDigitos(contrato.cliente?.cpf).includes(termoCpf)) ||
-        (contrato.contrato?.itens || []).some((item) =>
+        (termoCpf !== "" && normalizarCpfArmazenado(contrato.cliente?.cpf).includes(termoCpf)) ||
+        (contrato.contrato?.itens || contrato.itens || []).some((item) =>
           normalizarTextoPesquisa(item?.especificacao).includes(termoPesquisa)
         )
     );
@@ -2319,85 +2329,87 @@ const GerenciadorContratos = () => {
               </div>
             ) : (
               <div style={styles.compactContractsList}>
-                {contratosPaginados.map((contrato) => (
-                  <div key={contrato._id || contrato.id} style={styles.compactContractCard}>
-                    <div style={styles.compactContractInfo}>
-                      <div style={styles.compactContractHeader}>
-                        <h3 style={styles.compactContractName}>
-                          {contrato.cliente.nome}
-                        </h3>
-                        <span style={styles.compactContractTotal}>
-                          R$ {formatarValor(contrato.total)}
-                        </span>
+                {contratosPaginados.map((contrato) => {
+                  const dados = contrato.contrato || contrato;
+                  return (
+                    <div key={contrato._id || contrato.id} style={styles.compactContractCard}>
+                      <div style={styles.compactContractInfo}>
+                        <div style={styles.compactContractHeader}>
+                          <h3 style={styles.compactContractName}>
+                            {contrato.cliente?.nome || "Cliente sem nome"}
+                          </h3>
+                          <span style={styles.compactContractTotal}>
+                            R$ {formatarValor(contrato.total)}
+                          </span>
+                        </div>
+
+                        <div style={styles.compactContractDetails}>
+                          <div style={styles.compactContractDetail}>
+                            <span style={styles.detailLabel}>Nº contrato:</span>
+                            <span>
+                              {dados.numeroContrato || dados.numero ||
+                                "—"}
+                            </span>
+                          </div>
+                          <div style={styles.compactContractDetail}>
+                            <span style={styles.detailLabel}>Venda:</span>
+                            <span>
+                              {dados.dataVenda
+                                ? formatarDataBrasileira(
+                                    dados.dataVenda
+                                  )
+                                : "—"}
+                            </span>
+                          </div>
+                          <div style={styles.compactContractDetail}>
+                            <span style={styles.detailLabel}>Retirada:</span>
+                            <span>
+                              {formatarDataBrasileira(
+                                dados.dataRetirada
+                              )}
+                            </span>
+                          </div>
+                          <div style={styles.compactContractDetail}>
+                            <span style={styles.detailLabel}>Entrega:</span>
+                            <span>
+                              {formatarDataBrasileira(
+                                dados.dataEntrega
+                              )}
+                            </span>
+                          </div>
+                          <div style={styles.compactContractDetail}>
+                            <span style={styles.detailLabel}>Itens:</span>
+                            <span>{dados.itens?.length || 0}</span>
+                          </div>
+                        </div>
                       </div>
 
-                      <div style={styles.compactContractDetails}>
-                        <div style={styles.compactContractDetail}>
-                          <span style={styles.detailLabel}>Nº contrato:</span>
-                          <span>
-                            {contrato.contrato?.numeroContrato ||
-                              contrato.contrato?.numero ||
-                              "—"}
-                          </span>
-                        </div>
-                        <div style={styles.compactContractDetail}>
-                          <span style={styles.detailLabel}>Venda:</span>
-                          <span>
-                            {contrato.contrato?.dataVenda
-                              ? formatarDataBrasileira(
-                                  contrato.contrato.dataVenda
-                                )
-                              : "—"}
-                          </span>
-                        </div>
-                        <div style={styles.compactContractDetail}>
-                          <span style={styles.detailLabel}>Retirada:</span>
-                          <span>
-                            {formatarDataBrasileira(
-                              contrato.contrato.dataRetirada
-                            )}
-                          </span>
-                        </div>
-                        <div style={styles.compactContractDetail}>
-                          <span style={styles.detailLabel}>Entrega:</span>
-                          <span>
-                            {formatarDataBrasileira(
-                              contrato.contrato.dataEntrega
-                            )}
-                          </span>
-                        </div>
-                        <div style={styles.compactContractDetail}>
-                          <span style={styles.detailLabel}>Itens:</span>
-                          <span>{contrato.contrato.itens.length}</span>
-                        </div>
+                      <div style={styles.compactContractActions}>
+                        <button
+                          onClick={() => imprimirContrato(contrato)}
+                          style={styles.compactActionButton}
+                          title="Imprimir Contrato"
+                        >
+                          🖨️
+                        </button>
+                        <button
+                          onClick={() => editarContrato(contrato)}
+                          style={styles.compactActionButton}
+                          title="Editar Contrato"
+                        >
+                          ✏️
+                        </button>
+                        <button
+                          onClick={() => excluirContrato(contrato._id || contrato.id)}
+                          style={styles.compactActionButton}
+                          title="Excluir Contrato"
+                        >
+                          🗑️
+                        </button>
                       </div>
                     </div>
-
-                    <div style={styles.compactContractActions}>
-                      <button
-                        onClick={() => imprimirContrato(contrato)}
-                        style={styles.compactActionButton}
-                        title="Imprimir Contrato"
-                      >
-                        🖨️
-                      </button>
-                      <button
-                        onClick={() => editarContrato(contrato)}
-                        style={styles.compactActionButton}
-                        title="Editar Contrato"
-                      >
-                        ✏️
-                      </button>
-                      <button
-                        onClick={() => excluirContrato(contrato._id || contrato.id)}
-                        style={styles.compactActionButton}
-                        title="Excluir Contrato"
-                      >
-                        🗑️
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
