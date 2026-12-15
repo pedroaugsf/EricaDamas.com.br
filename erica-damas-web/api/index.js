@@ -3,6 +3,7 @@ const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const dotenv = require("dotenv");
 const mongoose = require("mongoose");
+const { criarContrato, atualizarContrato, contratoPublico } = require("../erica-damas-backend/contratosNumeracao");
 
 // Carregar variáveis de ambiente
 dotenv.config();
@@ -30,6 +31,9 @@ app.use(express.json());
 
 // Definir modelo de Contrato
 const contratoSchema = new mongoose.Schema({
+  numeroReservado: { type: Number, select: false },
+  chaveCriacao: { type: String, select: false },
+  hashCriacao: { type: String, select: false },
   cliente: {
     nome: String,
     rg: String,
@@ -276,15 +280,17 @@ app.post("/api/contratos", verificarToken, async (req, res) => {
   try {
     await connectDB();
 
-    const novoContrato = new Contrato(req.body);
-    await novoContrato.save();
+    const { contrato, reutilizado } = await criarContrato(Contrato, req.body);
 
-    res.status(201).json({
+    res.status(reutilizado ? 200 : 201).json({
       success: true,
-      contrato: novoContrato,
+      contrato: contratoPublico(contrato),
       message: "Contrato criado com sucesso",
     });
   } catch (error) {
+    if (error.statusContrato) {
+      return res.status(error.statusContrato).json({ success: false, message: error.message });
+    }
     "❌ Erro ao criar contrato:", error;
     res.status(500).json({
       success: false,
@@ -301,9 +307,7 @@ app.put("/api/contratos/:id", verificarToken, async (req, res) => {
 
     const { id } = req.params;
 
-    const contrato = await Contrato.findByIdAndUpdate(id, req.body, {
-      new: true,
-    });
+    const contrato = await atualizarContrato(Contrato, id, req.body);
 
     if (!contrato) {
       return res.status(404).json({
@@ -314,10 +318,13 @@ app.put("/api/contratos/:id", verificarToken, async (req, res) => {
 
     res.json({
       success: true,
-      contrato,
+      contrato: contratoPublico(contrato),
       message: "Contrato atualizado com sucesso",
     });
   } catch (error) {
+    if (error.statusContrato) {
+      return res.status(error.statusContrato).json({ success: false, message: error.message });
+    }
     "❌ Erro ao atualizar contrato:", error;
     res.status(500).json({
       success: false,

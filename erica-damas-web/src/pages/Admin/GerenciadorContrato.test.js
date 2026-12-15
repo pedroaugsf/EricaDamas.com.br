@@ -6,7 +6,7 @@ jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn() }), {
   virtual: true,
 });
 jest.mock("../../services/AuthService", () => ({
-  api: { get: jest.fn() },
+  api: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
 }));
 
 const nomeAntigo = "João da Conceição";
@@ -42,10 +42,11 @@ async function abrirLista(extras = []) {
     },
   });
 
-  render(<GerenciadorContratos />);
+  const tela = render(<GerenciadorContratos />);
   fireEvent.click(screen.getByRole("button", { name: "Ver Contratos Feitos" }));
   await screen.findByRole("heading", { name: nomeRecente });
   expect(api.get).toHaveBeenLastCalledWith("/contratos");
+  return tela;
 }
 
 function pesquisar(termo) {
@@ -162,4 +163,88 @@ test("encontra EDUARDO com qualquer caixa e CPF numérico legado com zeros inici
     esperarSomente("EDUARDO TESTE");
     expect(screen.getByText("904")).toBeVisible();
   }
+});
+
+test("preenche só o cabeçalho e salva um novo contrato com o número da API", async () => {
+  const scroll = jest.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const uuid = "ec7bf7b9-d19e-4c8f-be5b-61e6d61b0abc";
+  Object.defineProperty(window, "crypto", {
+    configurable: true,
+    value: { randomUUID: jest.fn(() => uuid) },
+  });
+  const registro = criarContrato("eduardo", "EDUARDO TESTE", "001.234.567-89", "2020-01-04T12:00:00Z");
+  registro.cliente.endereco = "Rua do Teste";
+  registro.cliente.celular = "31900000000";
+  registro.contrato.numeroContrato = "905";
+  registro.contrato.dataVenda = "2020-01-02";
+  registro.contrato.formaPagamento = "avista";
+  registro.clausulas = { clausula1: { titulo: "Cláusula personalizada do contrato anterior" } };
+  await abrirLista([registro]);
+
+  pesquisar("Eduardo");
+  fireEvent.click(screen.getByRole("button", { name: "Novo para este cliente" }));
+  expect(screen.getByRole("heading", { name: "Novo Contrato" })).toBeVisible();
+  expect(screen.getByPlaceholderText("Nome completo")).toHaveValue("EDUARDO TESTE");
+  expect(screen.getByPlaceholderText("CPF")).toHaveValue("001.234.567-89");
+  expect(screen.getByPlaceholderText("Endereço")).toHaveValue("Rua do Teste");
+  expect(screen.getByPlaceholderText("Celular")).toHaveValue("31900000000");
+  expect(screen.getByPlaceholderText("Número gerado ao salvar")).toHaveValue("");
+  expect(screen.getByRole("textbox", { name: "Número do contrato" })).toHaveAttribute("readonly");
+  expect(screen.getByPlaceholderText("Especificação")).toHaveValue("");
+
+  fireEvent.change(screen.getByPlaceholderText("Especificação"), { target: { value: "Novo vestido" } });
+  fireEvent.change(screen.getByPlaceholderText("Valor"), { target: { value: "250" } });
+  api.post.mockResolvedValueOnce({ data: { success: true, contrato: { contrato: { numeroContrato: "906" } } } });
+  api.get.mockResolvedValueOnce({ data: { success: true, contratos: [registro] } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar Contrato" }));
+  expect(await screen.findByText("Contrato nº 906 salvo com sucesso.")).toBeVisible();
+  const [rota, dados] = api.post.mock.calls.at(-1);
+  expect(rota).toBe("/contratos");
+  expect(dados).toMatchObject({
+    chaveCriacao: uuid,
+    cliente: registro.cliente,
+    contrato: {
+      numeroContrato: "",
+      dataVenda: "",
+      formaPagamento: "",
+      itens: [{ especificacao: "Novo vestido" }],
+      parcelas: [],
+    },
+  });
+  expect(dados.clausulas).not.toEqual(registro.clausulas);
+  expect(dados).not.toHaveProperty("_id");
+  expect(api.put).not.toHaveBeenCalled();
+  expect(localStorage.getItem("contrato_rascunho")).toBeNull();
+  scroll.mockRestore();
+});
+
+test("repete a mesma chave após falha de rede e recuperação do rascunho", async () => {
+  const scroll = jest.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  const randomUUID = jest.fn(() => "d1fb38f7-8deb-4391-bfb7-c840bfea9b9f");
+  Object.defineProperty(window, "crypto", { configurable: true, value: { randomUUID } });
+  const tela = await abrirLista();
+  fireEvent.click(screen.getByRole("button", { name: "+ Novo Contrato" }));
+  fireEvent.change(screen.getByPlaceholderText("Nome completo"), { target: { value: "Eduardo Teste" } });
+  fireEvent.change(screen.getByPlaceholderText("CPF"), { target: { value: "00123456789" } });
+  fireEvent.change(screen.getByPlaceholderText("Valor"), { target: { value: "100" } });
+  api.post.mockRejectedValueOnce(new Error("Conexão interrompida"));
+  fireEvent.click(screen.getByRole("button", { name: "Salvar Contrato" }));
+  expect(await screen.findByText(/Conexão interrompida/)).toBeVisible();
+  tela.unmount();
+
+  api.get.mockResolvedValue({ data: { success: true, contratos: [] } });
+  api.post.mockResolvedValueOnce({ data: { success: true, contrato: { contrato: { numeroContrato: "907" } } } });
+  render(<GerenciadorContratos />);
+  expect(screen.getByPlaceholderText("Nome completo")).toHaveValue("Eduardo Teste");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar Contrato" }));
+  expect(await screen.findByText("Contrato nº 907 salvo com sucesso.")).toBeVisible();
+  expect(randomUUID).toHaveBeenCalledTimes(1);
+  expect(api.post.mock.calls.slice(-2).map(([, dados]) => dados.chaveCriacao)).toEqual([
+    randomUUID.mock.results[0].value,
+    randomUUID.mock.results[0].value,
+  ]);
+  api.get.mockReset();
+  log.mockRestore();
+  scroll.mockRestore();
 });

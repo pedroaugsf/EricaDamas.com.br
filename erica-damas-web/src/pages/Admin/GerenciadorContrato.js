@@ -72,6 +72,17 @@ const descartarRascunho = () => {
   localStorage.removeItem(RASCUNHO_KEY);
 };
 
+const gravarRascunho = (rascunho) => {
+  try {
+    localStorage.setItem(
+      RASCUNHO_KEY,
+      JSON.stringify({ ...rascunho, salvoEm: new Date().toISOString() })
+    );
+  } catch (error) {
+    console.warn("Não foi possível gravar o rascunho:", error.message);
+  }
+};
+
 const GerenciadorContratos = () => {
   const navigate = useNavigate();
   const formRef = useRef(null);
@@ -79,12 +90,10 @@ const GerenciadorContratos = () => {
   // Lido uma única vez na montagem. Se havia contrato em andamento, ele volta
   // exatamente como estava, inclusive as cláusulas editadas.
   const rascunho = useMemo(() => lerRascunho(), []);
+  const chaveCriacao = useRef(rascunho?.chaveCriacao);
+  const salvamentoEmAndamento = useRef(false);
 
   const [contratos, setContratos] = useState([]);
-  // Só vira true quando o servidor responde a lista. Enquanto for false não dá
-  // para sugerir número de contrato: a lista vazia faria a sugestão voltar ao
-  // começo da faixa.
-  const [listaCarregada, setListaCarregada] = useState(false);
   const [mostrarFormulario, setMostrarFormulario] = useState(!!rascunho);
   const [editandoId, setEditandoId] = useState(rascunho?.editandoId || null);
   const [carregando, setCarregando] = useState(true);
@@ -296,7 +305,6 @@ const GerenciadorContratos = () => {
 
       if (response.data.success) {
         setContratos(response.data.contratos);
-        setListaCarregada(true);
         console.log(
           `✅ ${response.data.contratos.length} contratos carregados`
         );
@@ -327,21 +335,13 @@ const GerenciadorContratos = () => {
   useEffect(() => {
     if (!mostrarFormulario) return;
 
-    try {
-      localStorage.setItem(
-        RASCUNHO_KEY,
-        JSON.stringify({
-          dadosCliente,
-          dadosContrato,
-          clausulas,
-          editandoId,
-          salvoEm: new Date().toISOString(),
-        })
-      );
-    } catch (error) {
-      // Quota do localStorage estourada — não é motivo para quebrar a tela.
-      console.warn("Não foi possível gravar o rascunho:", error.message);
-    }
+    gravarRascunho({
+      dadosCliente,
+      dadosContrato,
+      clausulas,
+      editandoId,
+      chaveCriacao: chaveCriacao.current,
+    });
   }, [mostrarFormulario, dadosCliente, dadosContrato, clausulas, editandoId]);
 
   const toggleMostrarContratos = () => {
@@ -367,8 +367,7 @@ const GerenciadorContratos = () => {
     }
   };
 
-  // Salva o contrato no banco. Devolve true somente quando o servidor confirma —
-  // quem chama depende disso para decidir se pode limpar o formulário.
+  // O formulário só é limpo após o servidor confirmar o salvamento.
   const salvarContratos = async (novoContrato, isUpdate = false) => {
     try {
       setSalvando(true);
@@ -390,7 +389,7 @@ const GerenciadorContratos = () => {
       console.log(
         `✅ Contrato ${isUpdate ? "atualizado" : "criado"} com sucesso`
       );
-      return true;
+      return response.data.contrato || {};
     } catch (error) {
       console.error(
         `Erro ao ${isUpdate ? "atualizar" : "criar"} contrato:`,
@@ -400,12 +399,13 @@ const GerenciadorContratos = () => {
       // Nada de salvar no localStorage como se tivesse dado certo: isso criava
       // contratos fantasmas que desapareciam da tela na próxima vez que a API
       // respondia. O formulário e o rascunho ficam intactos para nova tentativa.
-      setErro(
-        `Falha ao ${isUpdate ? "atualizar" : "criar"} contrato. ${
-          error.message || ""
-        } — Os dados continuam no formulário, clique em salvar novamente.`
-      );
-      return false;
+      const motivo = error.response?.data?.message || error.message || "";
+      const status = error.response?.status;
+      const instrucao = status === 400 || status === 409
+        ? "Os dados continuam no formulário."
+        : "Os dados continuam no formulário. Tente salvar novamente.";
+      setErro(`Falha ao ${isUpdate ? "atualizar" : "criar"} contrato. ${motivo} ${instrucao}`);
+      return null;
     } finally {
       setSalvando(false);
     }
@@ -537,6 +537,7 @@ const GerenciadorContratos = () => {
     setMostrarFormulario(false);
     setEditandoId(null);
     setAviso("");
+    chaveCriacao.current = undefined;
     descartarRascunho();
   };
 
@@ -572,7 +573,7 @@ const GerenciadorContratos = () => {
 
   // Salvar contrato
   const salvarContrato = async () => {
-    if (salvando) return;
+    if (salvamentoEmAndamento.current) return;
 
     if (!dadosCliente.nome || !dadosCliente.cpf) {
       alert("Por favor, preencha pelo menos o nome e CPF do cliente");
@@ -598,38 +599,53 @@ const GerenciadorContratos = () => {
       contrato: dadosContrato,
       clausulas: clausulas,
       total: calcularTotal(),
-      dataCriacao: new Date().toISOString(),
     };
 
-    // Se está editando, adiciona o _id do MongoDB
     if (editandoId) {
       novoContrato._id = editandoId;
+    } else {
+      chaveCriacao.current ??= window.crypto.randomUUID();
+      novoContrato.chaveCriacao = chaveCriacao.current;
+      novoContrato.contrato = { ...dadosContrato, numeroContrato: "" };
+      gravarRascunho({
+        dadosCliente,
+        dadosContrato,
+        clausulas,
+        editandoId,
+        chaveCriacao: chaveCriacao.current,
+      });
     }
 
-    // Espera a confirmação do servidor antes de limpar. Antes o formulário era
-    // resetado na hora, então qualquer falha no salvamento apagava tudo.
-    const salvou = await salvarContratos(novoContrato, !!editandoId);
-
-    if (salvou) {
-      resetarFormulario();
-      setAviso(
-        editandoId
-          ? "Contrato atualizado com sucesso."
-          : "Contrato salvo com sucesso."
-      );
+    salvamentoEmAndamento.current = true;
+    try {
+      const salvo = await salvarContratos(novoContrato, !!editandoId);
+      if (salvo) {
+        resetarFormulario();
+        const numero = salvo.contrato?.numeroContrato;
+        const identificacao = numero ? `Contrato nº ${numero}` : "Contrato";
+        setAviso(`${identificacao} ${editandoId ? "atualizado" : "salvo"} com sucesso.`);
+      }
+    } finally {
+      salvamentoEmAndamento.current = false;
     }
   };
 
-  // Abrir formulário em branco, descartando o que estiver aberto
-  const abrirNovoContrato = () => {
+  const abrirNovoContrato = (cliente) => {
     if (mostrarFormulario && !confirmarDescarte()) return;
 
-    setDadosCliente(criarClienteVazio());
-    setDadosContrato({
-      ...criarContratoVazio(),
-      numeroContrato: proximoNumeroContrato(),
-    });
+    const cabecalho = criarClienteVazio();
+    if (cliente) {
+      for (const campo of Object.keys(cabecalho)) {
+        if (cliente[campo] != null) cabecalho[campo] = cliente[campo];
+      }
+      if (typeof cliente.cpf === "number") {
+        cabecalho.cpf = normalizarCpfArmazenado(cliente.cpf);
+      }
+    }
+    setDadosCliente(cabecalho);
+    setDadosContrato(criarContratoVazio());
     setClausulas(criarClausulasPadrao());
+    chaveCriacao.current = undefined;
     setEditandoId(null);
     setAviso("");
     setErro("");
@@ -643,6 +659,7 @@ const GerenciadorContratos = () => {
 
     setDadosCliente({ ...criarClienteVazio(), ...(contrato.cliente || {}) });
     setDadosContrato(normalizarContrato(contrato));
+    chaveCriacao.current = undefined;
     // Sem cláusulas gravadas, volta ao padrão — senão herdaria as cláusulas
     // editadas do contrato anterior.
     setClausulas(
@@ -778,79 +795,6 @@ const GerenciadorContratos = () => {
   const { contratos: contratosPaginados, total: totalContratos } =
     getContratosFiltrados();
   const totalPaginas = Math.ceil(totalContratos / itensPorPagina);
-
-  // Numeracao automatica do contrato: continua de onde a sequencia parou, ou
-  // seja, fim da sequencia + 1.
-  //
-  // Duas coisas quebravam isso e enchiam o banco de contratos numero 180:
-  //
-  // 1. A sugestao era o primeiro numero LIVRE a partir de 180. Com a lista
-  //    ainda vazia (o GET traz 2,9 MB e demora no primeiro acesso), "livre"
-  //    era o proprio 180 — e quem clicava em "Novo Contrato" antes da lista
-  //    chegar levava 180. Sao 24 contratos com esse numero no banco. Agora a
-  //    sugestao so sai com listaCarregada, e o formulario aberto antes disso
-  //    recebe o numero assim que a lista chega (efeito logo abaixo).
-  //
-  // 2. Preencher buraco puxa a numeracao para tras. Agora nao preenche: vale
-  //    o fim da sequencia.
-  //
-  // O fim da sequencia nao e o maior numero do banco. Hoje a faixa vai de 180
-  // a 336 sem furo nenhum, e depois so ha numero digitado errado: 360, 400,
-  // 612, 806, 1004, 1460, 1622, 25700044. Por isso a varredura sobe numero a
-  // numero e para no primeiro salto maior que SALTO_MAXIMO — para em 336 e
-  // sugere 337, em vez de ir atras do 25700045. A folga de 10 existe para a
-  // sequencia continuar andando se algum numero for pulado.
-  //
-  // O campo segue editavel, isto e apenas a sugestao inicial.
-  const NUMERO_CONTRATO_INICIAL = 180;
-  const SALTO_MAXIMO = 10;
-
-  const proximoNumeroContrato = () => {
-    // Sem a lista nao ha como saber onde a sequencia parou. Melhor devolver
-    // vazio e deixar o campo em branco do que sugerir um numero duplicado.
-    if (!listaCarregada) return "";
-
-    const usados = [
-      ...new Set(
-        contratos
-          .map((c) => {
-            // Contratos antigos vem sem o nivel "contrato", com os campos na
-            // raiz — mesmo tratamento de normalizarContrato().
-            const dados = c.contrato || c || {};
-            const bruto = String(
-              dados.numeroContrato || dados.numero || ""
-            ).replace(/\D/g, "");
-            return bruto ? parseInt(bruto, 10) : NaN;
-          })
-          .filter((n) => !isNaN(n) && n >= NUMERO_CONTRATO_INICIAL)
-      ),
-    ].sort((a, b) => a - b);
-
-    let ultimo = NUMERO_CONTRATO_INICIAL - 1;
-    for (const numero of usados) {
-      if (numero - ultimo > SALTO_MAXIMO) break;
-      ultimo = numero;
-    }
-
-    // ultimo + 1 nunca esta em uso: se estivesse, a varredura teria continuado
-    // nele (salto de 1) em vez de parar.
-    return String(ultimo + 1);
-  };
-
-  // Formulario novo aberto antes da lista chegar fica com o numero em branco.
-  // Assim que a lista chega, preenche a sugestao. Nao mexe em contrato que
-  // esta sendo editado nem em numero ja preenchido — inclusive o que o
-  // usuario digitou na mao.
-  useEffect(() => {
-    if (!listaCarregada || !mostrarFormulario || editandoId) return;
-
-    setDadosContrato((atual) =>
-      atual.numeroContrato
-        ? atual
-        : { ...atual, numeroContrato: proximoNumeroContrato() }
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listaCarregada, mostrarFormulario, editandoId]);
 
   // Peso da tabela de itens: cada item conta 1, mais 1 por cada ~90 caracteres
   // de especificacao, porque uma descricao longa quebra em mais linhas e ocupa
@@ -1610,7 +1554,7 @@ const GerenciadorContratos = () => {
 
       <div style={styles.actionsContainer}>
         <button
-          onClick={abrirNovoContrato}
+          onClick={() => abrirNovoContrato()}
           style={styles.newButton}
           disabled={salvando}
         >
@@ -1771,12 +1715,10 @@ const GerenciadorContratos = () => {
             <div style={styles.formGrid}>
               <input
                 type="text"
-                placeholder={
-                  listaCarregada
-                    ? "Nº do contrato"
-                    : "Nº do contrato (buscando a sequência...)"
-                }
-                value={dadosContrato.numeroContrato}
+                aria-label="Número do contrato"
+                placeholder={editandoId ? "Nº do contrato" : "Número gerado ao salvar"}
+                readOnly={!editandoId}
+                value={editandoId ? dadosContrato.numeroContrato : ""}
                 onChange={(e) =>
                   setDadosContrato({
                     ...dadosContrato,
@@ -2243,6 +2185,7 @@ const GerenciadorContratos = () => {
               onClick={cancelarFormulario}
               style={styles.cancelButton}
               disabled={salvando}
+              disabled={salvando}
             >
               Cancelar
             </button>
@@ -2347,34 +2290,27 @@ const GerenciadorContratos = () => {
                           <div style={styles.compactContractDetail}>
                             <span style={styles.detailLabel}>Nº contrato:</span>
                             <span>
-                              {dados.numeroContrato || dados.numero ||
-                                "—"}
+                              {dados.numeroContrato || dados.numero || "—"}
                             </span>
                           </div>
                           <div style={styles.compactContractDetail}>
                             <span style={styles.detailLabel}>Venda:</span>
                             <span>
                               {dados.dataVenda
-                                ? formatarDataBrasileira(
-                                    dados.dataVenda
-                                  )
+                                ? formatarDataBrasileira(dados.dataVenda)
                                 : "—"}
                             </span>
                           </div>
                           <div style={styles.compactContractDetail}>
                             <span style={styles.detailLabel}>Retirada:</span>
                             <span>
-                              {formatarDataBrasileira(
-                                dados.dataRetirada
-                              )}
+                              {formatarDataBrasileira(dados.dataRetirada)}
                             </span>
                           </div>
                           <div style={styles.compactContractDetail}>
                             <span style={styles.detailLabel}>Entrega:</span>
                             <span>
-                              {formatarDataBrasileira(
-                                dados.dataEntrega
-                              )}
+                              {formatarDataBrasileira(dados.dataEntrega)}
                             </span>
                           </div>
                           <div style={styles.compactContractDetail}>
@@ -2382,6 +2318,13 @@ const GerenciadorContratos = () => {
                             <span>{dados.itens?.length || 0}</span>
                           </div>
                         </div>
+                        <button
+                          onClick={() => abrirNovoContrato(contrato.cliente)}
+                          style={styles.reutilizarClienteButton}
+                          disabled={salvando || !contrato.cliente?.nome}
+                        >
+                          Novo para este cliente
+                        </button>
                       </div>
 
                       <div style={styles.compactContractActions}>
@@ -2396,6 +2339,7 @@ const GerenciadorContratos = () => {
                           onClick={() => editarContrato(contrato)}
                           style={styles.compactActionButton}
                           title="Editar Contrato"
+                          disabled={salvando}
                         >
                           ✏️
                         </button>
@@ -2692,6 +2636,16 @@ const styles = {
     flexDirection: "column",
     gap: "0.5rem",
     marginLeft: "1rem",
+  },
+  reutilizarClienteButton: {
+    backgroundColor: "#f7f3ec",
+    color: "#5d4037",
+    border: "1px solid #ddd1bd",
+    borderRadius: "4px",
+    padding: "0.4rem 0.65rem",
+    marginTop: "0.5rem",
+    cursor: "pointer",
+    fontSize: "0.85rem",
   },
   compactActionButton: {
     backgroundColor: "transparent",
