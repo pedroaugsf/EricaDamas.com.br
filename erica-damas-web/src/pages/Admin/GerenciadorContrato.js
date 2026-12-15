@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../services/AuthService";
+import "./GerenciadorContrato.css";
 
 // Rascunho do contrato em andamento. Gravado a cada alteração e só descartado
 // depois que o servidor confirma o salvamento — é o que garante que nenhum
@@ -1524,7 +1525,7 @@ const GerenciadorContratos = () => {
     janela.document.close();
   };
   return (
-    <div style={styles.container}>
+    <div className="gerenciador-contratos" style={styles.container}>
       <button
         onClick={() => navigate("/admin/dashboard")}
         style={styles.backButton}
@@ -1800,7 +1801,7 @@ const GerenciadorContratos = () => {
                     novosItens[index].codigo = e.target.value;
                     setDadosContrato({ ...dadosContrato, itens: novosItens });
                   }}
-                  style={styles.inputSmall}
+                  style={{ ...styles.inputSmall, gridColumn: "var(--contratos-coluna-larga, auto)" }}
                 />
                 <input
                   type="text"
@@ -2001,6 +2002,7 @@ const GerenciadorContratos = () => {
                               step="0.01"
                               min="0"
                               placeholder="0,00"
+                              aria-label={`Valor da ${parcela.numero}ª parcela`}
                               value={parcela.valor}
                               onChange={(e) =>
                                 atualizarValorParcela(index, e.target.value)
@@ -2011,6 +2013,7 @@ const GerenciadorContratos = () => {
 
                           <input
                             type="date"
+                            aria-label={`Vencimento da ${parcela.numero}ª parcela`}
                             value={parcela.vencimento}
                             onChange={(e) => {
                               const novasParcelas = [...(dadosContrato.parcelas || [])];
@@ -2413,7 +2416,7 @@ const styles = {
   container: {
     maxWidth: "1400px",
     margin: "0 auto",
-    padding: "2rem",
+    padding: "var(--contratos-espacamento-painel, 2rem)",
     fontFamily: '"Cormorant Garamond", serif',
   },
   backButton: {
@@ -2467,7 +2470,7 @@ const styles = {
   },
   formContainer: {
     backgroundColor: "#fff",
-    padding: "2rem",
+    padding: "var(--contratos-espacamento-painel, 2rem)",
     borderRadius: "8px",
     boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
     marginBottom: "2rem",
@@ -2477,10 +2480,11 @@ const styles = {
     borderRadius: "4px",
     padding: "1rem",
     marginBottom: "2rem",
+    minWidth: 0,
   },
   formGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))",
     gap: "1rem",
   },
   input: {
@@ -2488,29 +2492,35 @@ const styles = {
     border: "1px solid #ddd",
     borderRadius: "4px",
     fontSize: "1rem",
+    minWidth: 0,
+    maxWidth: "100%",
   },
   inputWide: {
     padding: "0.75rem",
     border: "1px solid #ddd",
     borderRadius: "4px",
     fontSize: "1rem",
-    gridColumn: "span 2",
+    gridColumn: "var(--contratos-coluna-larga, span 2)",
+    minWidth: 0,
   },
   inputSmall: {
     padding: "0.75rem",
     border: "1px solid #ddd",
     borderRadius: "4px",
     fontSize: "1rem",
-    width: "120px",
+    width: "var(--contratos-largura-valor, 120px)",
+    minWidth: 0,
   },
   select: {
     padding: "0.75rem",
     border: "1px solid #ddd",
     borderRadius: "4px",
     fontSize: "1rem",
+    maxWidth: "100%",
   },
   itemRow: {
-    display: "flex",
+    display: "var(--contratos-layout-item, flex)",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
     gap: "1rem",
     alignItems: "center",
     marginBottom: "1rem",
@@ -2540,6 +2550,7 @@ const styles = {
   parcelasContainer: {
     display: "flex",
     alignItems: "center",
+    flexWrap: "wrap",
     gap: "1rem",
     marginTop: "1rem",
   },
@@ -2559,6 +2570,7 @@ const styles = {
     display: "flex",
     gap: "1rem",
     justifyContent: "center",
+    flexWrap: "wrap",
   },
   saveButton: {
     backgroundColor: "#28a745",
@@ -2578,7 +2590,7 @@ const styles = {
   },
   contractsList: {
     backgroundColor: "#fff",
-    padding: "2rem",
+    padding: "var(--contratos-espacamento-painel, 2rem)",
     borderRadius: "8px",
     boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
   },
@@ -2586,7 +2598,7 @@ const styles = {
   // Novos estilos para contratos compactos
   compactContractsList: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(300px, 100%), 1fr))",
     gap: "1rem",
   },
   compactContractCard: {
@@ -2601,18 +2613,21 @@ const styles = {
   },
   compactContractInfo: {
     flex: 1,
+    minWidth: 0,
   },
   compactContractHeader: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: "0.5rem",
+    gap: "0.5rem",
   },
   compactContractName: {
     fontSize: "1.1rem",
     fontWeight: "500",
     margin: 0,
     color: "#5d4037",
+    overflowWrap: "anywhere",
   },
   compactContractTotal: {
     fontSize: "1rem",
@@ -2635,7 +2650,8 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     gap: "0.5rem",
-    marginLeft: "1rem",
+    marginLeft: "var(--contratos-espacamento-acoes, 1rem)",
+    flexShrink: 0,
   },
   reutilizarClienteButton: {
     backgroundColor: "#f7f3ec",
@@ -2685,7 +2701,8 @@ const styles = {
     fontSize: "0.9rem",
   },
   pesquisaContainer: {
-    flex: 1,
+    flex: "1 1 var(--contratos-largura-busca, 12rem)",
+    minWidth: 0,
   },
   pesquisaInput: {
     width: "100%",
@@ -2700,6 +2717,7 @@ const styles = {
     alignItems: "center",
     gap: "0.5rem",
     marginTop: "2rem",
+    flexWrap: "wrap",
   },
   paginaBotao: {
     padding: "0.5rem 0.75rem",
@@ -2772,6 +2790,8 @@ const styles = {
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: "1rem",
+    flexWrap: "wrap",
+    gap: "0.5rem",
   },
   distribuirButton: {
     backgroundColor: "#17a2b8",
@@ -2794,7 +2814,7 @@ const styles = {
     marginBottom: "0.5rem",
   },
   parcelasHeader: {
-    display: "grid",
+    display: "var(--contratos-cabecalho-parcelas, grid)",
     gridTemplateColumns: "1fr 150px 150px",
     gap: "1rem",
     padding: "0.75rem",
@@ -2805,7 +2825,7 @@ const styles = {
   },
   parcelaRow: {
     display: "grid",
-    gridTemplateColumns: "1fr 150px 150px",
+    gridTemplateColumns: "var(--contratos-colunas-parcelas, 1fr 150px 150px)",
     gap: "1rem",
     padding: "0.75rem",
     borderBottom: "1px solid #dee2e6",
@@ -2825,6 +2845,7 @@ const styles = {
   },
   valorInput: {
     width: "100%",
+    minWidth: 0,
     padding: "0.5rem 0.5rem 0.5rem 2rem",
     border: "1px solid #ddd",
     borderRadius: "4px",
@@ -2836,6 +2857,8 @@ const styles = {
     border: "1px solid #ddd",
     borderRadius: "4px",
     fontSize: "1rem",
+    minWidth: 0,
+    maxWidth: "100%",
   },
   alertaValores: {
     backgroundColor: "#fff3cd",

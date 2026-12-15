@@ -1,0 +1,13 @@
+@media (max-width: 640px) {
+  .gerenciador-contratos {
+    width: 100%;
+    --contratos-espacamento-painel: 0.75rem;
+    --contratos-espacamento-acoes: 0.5rem;
+    --contratos-largura-busca: 100%;
+    --contratos-coluna-larga: 1 / -1;
+    --contratos-layout-item: grid;
+    --contratos-largura-valor: 100%;
+    --contratos-cabecalho-parcelas: none;
+    --contratos-colunas-parcelas: minmax(0, 1fr);
+  }
+}
